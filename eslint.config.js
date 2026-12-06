@@ -20,6 +20,8 @@ export default defineConfig(
       import: importPlugin,
     },
     rules: {
+      // Keep the usual JSDoc style, with an asterisk on each line
+      'unicorn/no-asterisk-prefix-in-documentation-comments': 'off',
       '@typescript-eslint/no-unused-vars': [
         'error',
         {

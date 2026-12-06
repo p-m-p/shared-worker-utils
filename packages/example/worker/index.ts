@@ -85,7 +85,9 @@ export class StockWebSocket implements DurableObject {
     // Accept the WebSocket connection
     this.handleSession(server)
 
+    // Cloudflare Workers upgrade WebSockets with a 101 response
     return new Response(null, {
+      // eslint-disable-next-line unicorn/no-invalid-response-options
       status: 101,
       webSocket: client,
       headers: {
@@ -135,10 +137,12 @@ export class StockWebSocket implements DurableObject {
       console.log(`Client disconnected. Active clients: ${this.sessions.size}`)
 
       // Stop broadcasting if no clients remain
-      if (this.sessions.size === 0) {
-        this.stopBroadcasting()
-        this.stopHeartbeat()
+      if (this.sessions.size > 0) {
+        return
       }
+
+      this.stopBroadcasting()
+      this.stopHeartbeat()
     })
 
     // Handle errors
@@ -147,10 +151,12 @@ export class StockWebSocket implements DurableObject {
       this.sessions.delete(ws)
 
       // Stop broadcasting if no clients remain
-      if (this.sessions.size === 0) {
-        this.stopBroadcasting()
-        this.stopHeartbeat()
+      if (this.sessions.size > 0) {
+        return
       }
+
+      this.stopBroadcasting()
+      this.stopHeartbeat()
     })
   }
 
@@ -218,10 +224,12 @@ export class StockWebSocket implements DurableObject {
       }
 
       // Stop if no clients remain
-      if (this.sessions.size === 0) {
-        this.stopBroadcasting()
-        this.stopHeartbeat()
+      if (this.sessions.size > 0) {
+        return
       }
+
+      this.stopBroadcasting()
+      this.stopHeartbeat()
     }, 30_000) as unknown as number
   }
 

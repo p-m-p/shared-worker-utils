@@ -151,8 +151,7 @@ import { SharedWorkerClient } from 'shared-worker-utils'
 
 // Define message types from SharedWorker
 type WorkerMessage =
-  | { type: 'update'; data: string }
-  | { type: 'welcome'; data: string }
+  { type: 'update'; data: string } | { type: 'welcome'; data: string }
 
 const worker = new SharedWorker(new URL('./my-worker.ts', import.meta.url), {
   type: 'module',

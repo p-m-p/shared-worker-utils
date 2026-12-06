@@ -36,7 +36,10 @@
 
   /* Border custom properties */
   --border-color: light-dark(rgba(0, 0, 0, 0.1), rgba(255, 255, 255, 0.1));
-  --border-color-subtle: light-dark(rgba(0, 0, 0, 0.05), rgba(255, 255, 255, 0.05));
+  --border-color-subtle: light-dark(
+    rgba(0, 0, 0, 0.05),
+    rgba(255, 255, 255, 0.05)
+  );
 
   /* Status colors (same in both themes) */
   --color-status-connected: #10b981;

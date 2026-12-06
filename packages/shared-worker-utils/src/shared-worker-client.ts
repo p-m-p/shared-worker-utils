@@ -40,16 +40,18 @@ export class SharedWorkerClient<TMessage = unknown> extends Logger {
   private handleVisibilityChange = (): void => {
     const newVisibility = this.getDocumentVisibility()
 
-    if (newVisibility !== this.isTabVisible) {
-      this.isTabVisible = newVisibility
-      this.log('Tab visibility changed', 'info', {
-        visible: this.isTabVisible,
-      })
-
-      this.sendInternal(MESSAGE_TYPES.VISIBILITY_CHANGE, {
-        visible: this.isTabVisible,
-      })
+    if (newVisibility === this.isTabVisible) {
+      return
     }
+
+    this.isTabVisible = newVisibility
+    this.log('Tab visibility changed', 'info', {
+      visible: this.isTabVisible,
+    })
+
+    this.sendInternal(MESSAGE_TYPES.VISIBILITY_CHANGE, {
+      visible: this.isTabVisible,
+    })
   }
 
   constructor(

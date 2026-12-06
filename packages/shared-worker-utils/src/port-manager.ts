@@ -97,13 +97,15 @@ export class PortManager<TMessage = unknown> extends Logger {
    */
   private removeClient(port: MessagePort): void {
     const client = this.clients.get(port)
-    if (client) {
-      client.controller.abort()
-      this.clients.delete(port)
-      this.log('Client removed', 'info', {
-        remainingClients: this.clients.size,
-      })
+    if (!client) {
+      return
     }
+
+    client.controller.abort()
+    this.clients.delete(port)
+    this.log('Client removed', 'info', {
+      remainingClients: this.clients.size,
+    })
   }
 
   private handleMessage(port: MessagePort, data: unknown): void {
@@ -176,27 +178,31 @@ export class PortManager<TMessage = unknown> extends Logger {
 
       // Auto-remove if timeout exceeded
       if (
-        client.status === 'stale' &&
-        client.staleTimestamp &&
-        this.staleClientTimeout
+        client.status !== 'stale' ||
+        !client.staleTimestamp ||
+        !this.staleClientTimeout
       ) {
-        const timeStale = now - client.staleTimestamp
-        if (timeStale > this.staleClientTimeout) {
-          this.removeClient(port)
-          removedCount++
-          this.log('Auto-removed stale client', 'info', { timeStale })
-        }
+        continue
       }
+      const timeStale = now - client.staleTimestamp
+      if (timeStale <= this.staleClientTimeout) {
+        continue
+      }
+      this.removeClient(port)
+      removedCount++
+      this.log('Auto-removed stale client', 'info', { timeStale })
     }
 
-    if (staleCount > 0 || removedCount > 0) {
-      this.log('Client status update', 'info', {
-        markedStale: staleCount,
-        removed: removedCount,
-        connectedClients: this.getTotalCount(),
-      })
-      this.updateClientCount()
+    if (staleCount === 0 && removedCount === 0) {
+      return
     }
+
+    this.log('Client status update', 'info', {
+      markedStale: staleCount,
+      removed: removedCount,
+      connectedClients: this.getTotalCount(),
+    })
+    this.updateClientCount()
   }
 
   private updateClientCount(): void {
@@ -284,10 +290,12 @@ export class PortManager<TMessage = unknown> extends Logger {
 
     for (const port of ports) {
       const client = this.clients.get(port)
-      if (client?.status === 'stale') {
-        this.removeClient(port)
-        removedCount++
+      if (client?.status !== 'stale') {
+        continue
       }
+
+      this.removeClient(port)
+      removedCount++
     }
 
     if (removedCount > 0) {

@@ -19,13 +19,15 @@ class MockMessagePort {
     options?: { signal?: AbortSignal }
   ) {
     this.listeners.set(type, listener)
-    if (options?.signal) {
-      this.signals.set(type, options.signal)
-      options.signal.addEventListener('abort', () => {
-        this.listeners.delete(type)
-        this.signals.delete(type)
-      })
+    if (!options?.signal) {
+      return
     }
+
+    this.signals.set(type, options.signal)
+    options.signal.addEventListener('abort', () => {
+      this.listeners.delete(type)
+      this.signals.delete(type)
+    })
   }
 
   postMessage(data: unknown) {

@@ -156,14 +156,16 @@ function disconnectWebSocket() {
     wsState.reconnectTimeout = undefined
   }
 
-  if (wsState.socket) {
-    log({
-      message: '[WebSocket] Disconnecting',
-      level: 'info',
-    })
-    wsState.socket.close()
-    wsState.socket = undefined
+  if (!wsState.socket) {
+    return
   }
+
+  log({
+    message: '[WebSocket] Disconnecting',
+    level: 'info',
+  })
+  wsState.socket.close()
+  wsState.socket = undefined
 }
 
 // Handle new port connections
