@@ -8,7 +8,9 @@ import type { SharedWorkerClientOptions } from './types'
  * @template TMessage - The type of application messages (non-internal messages)
  */
 export class SharedWorkerClient<TMessage = unknown> extends Logger {
-  private port: MessagePort
+  private port!: MessagePort
+  private portController!: AbortController
+  private createWorker?: () => SharedWorker
   private onMessage: (message: TMessage) => void
   private isTabVisible: boolean
   private abortController = new AbortController()
@@ -54,21 +56,48 @@ export class SharedWorkerClient<TMessage = unknown> extends Logger {
     })
   }
 
+  private handlePageHide = (event: PageTransitionEvent): void => {
+    // A page entering the bfcache can come back. Without a way to create a
+    // new worker, stay connected so the page still works when it's restored.
+    if (event.persisted && !this.createWorker) return
+
+    this.closePort()
+  }
+
+  private handlePageShow = (event: PageTransitionEvent): void => {
+    if (!event.persisted || !this.createWorker) return
+
+    this.log('Page restored from bfcache, reconnecting', 'info')
+    this.connect(this.createWorker())
+    this.isTabVisible = this.getDocumentVisibility()
+    this.sendInternal(MESSAGE_TYPES.VISIBILITY_CHANGE, {
+      visible: this.isTabVisible,
+    })
+  }
+
+  /**
+   * @param worker - The SharedWorker to connect to, or a function that creates
+   * one. With a function, the client reconnects when the page is restored from
+   * the back/forward cache.
+   */
   constructor(
-    worker: SharedWorker,
+    worker: SharedWorker | (() => SharedWorker),
     options: SharedWorkerClientOptions<TMessage>
   ) {
     super()
-    this.port = worker.port
     this.onMessage = options.onMessage
     this.onLog = options.onLog
     this.isTabVisible = this.getDocumentVisibility()
 
-    this.setupMessageHandler()
-    this.setupVisibilityHandler()
-    this.setupUnloadHandler()
+    if (typeof worker === 'function') {
+      this.createWorker = worker
+      this.connect(worker())
+    } else {
+      this.connect(worker)
+    }
 
-    this.port.start()
+    this.setupVisibilityHandler()
+    this.setupPageTransitionHandlers()
 
     this.log('Connected to SharedWorker', 'info')
     this.log('Tab visibility initialized', 'info', {
@@ -90,10 +119,28 @@ export class SharedWorkerClient<TMessage = unknown> extends Logger {
     this.send({ type, ...data })
   }
 
-  private setupMessageHandler(): void {
+  /**
+   * Connect to a worker's port and listen for its messages
+   */
+  private connect(worker: SharedWorker): void {
+    this.port = worker.port
+    this.portController = new AbortController()
     this.port.addEventListener('message', this.handleMessage, {
-      signal: this.abortController.signal,
+      signal: AbortSignal.any([
+        this.abortController.signal,
+        this.portController.signal,
+      ]),
     })
+    this.port.start()
+  }
+
+  /**
+   * Tell the worker this client is leaving, then close the port
+   */
+  private closePort(): void {
+    this.sendInternal(MESSAGE_TYPES.DISCONNECT)
+    this.portController.abort()
+    this.port.close()
   }
 
   private setupVisibilityHandler(): void {
@@ -102,14 +149,13 @@ export class SharedWorkerClient<TMessage = unknown> extends Logger {
     })
   }
 
-  private setupUnloadHandler(): void {
-    window.addEventListener(
-      'beforeunload',
-      () => {
-        this.disconnect()
-      },
-      { signal: this.abortController.signal }
-    )
+  private setupPageTransitionHandlers(): void {
+    window.addEventListener('pagehide', this.handlePageHide, {
+      signal: this.abortController.signal,
+    })
+    window.addEventListener('pageshow', this.handlePageShow, {
+      signal: this.abortController.signal,
+    })
   }
 
   protected getLogPrefix(): string {

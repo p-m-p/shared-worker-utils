@@ -16,7 +16,8 @@ Utilities for managing SharedWorker port connections with ping/pong heartbeat an
 - **SharedWorkerClient**: Wraps a SharedWorker connection on the client side
   - Automatic visibility change detection
   - Automatic ping/pong responses
-  - Clean disconnect on page unload
+  - Disconnects when the page unloads, and reconnects when it's restored from
+    the back/forward cache
   - Structured logging support
 
 ## Installation
@@ -71,10 +72,12 @@ self.onconnect = (event) => {
 <script type="module">
   import { SharedWorkerClient } from 'https://esm.sh/shared-worker-utils'
 
-  const worker = new SharedWorker('./my-worker.js', { type: 'module' })
-  const client = new SharedWorkerClient(worker, {
-    onMessage: (message) => console.log('Received:', message),
-  })
+  const client = new SharedWorkerClient(
+    () => new SharedWorker('./my-worker.js', { type: 'module' }),
+    {
+      onMessage: (message) => console.log('Received:', message),
+    }
+  )
 </script>
 ```
 
@@ -153,11 +156,14 @@ import { SharedWorkerClient } from 'shared-worker-utils'
 type WorkerMessage =
   { type: 'update'; data: string } | { type: 'welcome'; data: string }
 
-const worker = new SharedWorker(new URL('./my-worker.ts', import.meta.url), {
-  type: 'module',
-})
+// Pass a function that creates the worker, so the client can reconnect when the
+// page is restored from the back/forward cache
+const createWorker = () =>
+  new SharedWorker(new URL('./my-worker.ts', import.meta.url), {
+    type: 'module',
+  })
 
-const client = new SharedWorkerClient<WorkerMessage>(worker, {
+const client = new SharedWorkerClient<WorkerMessage>(createWorker, {
   onMessage: (message) => {
     // message is typed as WorkerMessage
     switch (message.type) {
@@ -242,6 +248,21 @@ interface LogEntry {
 ### SharedWorkerClient
 
 `SharedWorkerClient<TMessage = unknown>` - Generic type parameter for application messages from SharedWorker.
+
+#### Constructor
+
+```typescript
+new SharedWorkerClient(
+  worker: SharedWorker | (() => SharedWorker),
+  options: SharedWorkerClientOptions<TMessage>
+)
+```
+
+The client disconnects from the worker on `pagehide`. Pass a function that
+creates the worker, rather than a `SharedWorker`, and the client also
+disconnects when the page enters the back/forward cache, and connects to a new
+worker port when the page is restored. With a `SharedWorker`, the client can't
+reconnect, so it stays connected while the page is in the cache.
 
 #### Constructor Options
 
