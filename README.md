@@ -73,10 +73,12 @@ self.onconnect = (event) => {
 <script type="module">
   import { SharedWorkerClient } from 'https://esm.sh/shared-worker-utils'
 
-  const worker = new SharedWorker('./my-worker.js', { type: 'module' })
-  const client = new SharedWorkerClient(worker, {
-    onMessage: (message) => console.log('Received:', message),
-  })
+  const client = new SharedWorkerClient(
+    () => new SharedWorker('./my-worker.js', { type: 'module' }),
+    {
+      onMessage: (message) => console.log('Received:', message),
+    }
+  )
 </script>
 ```
 
@@ -148,7 +150,7 @@ Wraps SharedWorker connections on the client side with:
 
 - Automatic visibility detection using Page Visibility API
 - Automatic ping/pong responses
-- Clean disconnect handling on page unload
+- Disconnects when the page unloads, and reconnects when it's restored from the back/forward cache
 
 ## Live Demo
 

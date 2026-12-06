@@ -11,6 +11,8 @@ interface TestMessage {
 class MockPort {
   private listeners = new Map<string, (event: MessageEvent) => void>()
   private messages: unknown[] = []
+  started = false
+  closed = false
 
   postMessage(data: unknown) {
     this.messages.push(data)
@@ -21,11 +23,11 @@ class MockPort {
   }
 
   start() {
-    // No-op for mock
+    this.started = true
   }
 
   close() {
-    // No-op for mock
+    this.closed = true
   }
 
   // Test helper to get last sent message
@@ -70,14 +72,17 @@ const mockDocument = {
 
 // Mock window
 const mockWindow = {
-  listeners: new Map<string, () => void>(),
-  addEventListener(type: string, listener: () => void) {
+  listeners: new Map<string, (event: PageTransitionEvent) => void>(),
+  addEventListener(
+    type: string,
+    listener: (event: PageTransitionEvent) => void
+  ) {
     mockWindow.listeners.set(type, listener)
   },
-  simulateBeforeUnload() {
-    const listener = mockWindow.listeners.get('beforeunload')
+  simulatePageTransition(type: 'pagehide' | 'pageshow', isPersisted: boolean) {
+    const listener = mockWindow.listeners.get(type)
     if (listener) {
-      listener()
+      listener({ persisted: isPersisted } as PageTransitionEvent)
     }
   },
 }
@@ -282,18 +287,102 @@ describe('SharedWorkerClient', () => {
     expect(mockWorker.port.getAllMessages().length).toBe(initialMessageCount)
   })
 
-  it('should send disconnect message on beforeunload', () => {
-    const onMessage = vi.fn()
-
+  it('should not listen for beforeunload', () => {
     portWrapper = new SharedWorkerClient(
       mockWorker as unknown as SharedWorker,
-      { onMessage }
+      { onMessage: vi.fn() }
     )
 
-    mockWindow.simulateBeforeUnload()
+    expect(mockWindow.listeners.has('beforeunload')).toBe(false)
+  })
 
-    const lastMessage = mockWorker.port.getLastMessage()
-    expect(lastMessage).toEqual({ type: '@shared-worker-utils/disconnect' })
+  it('should disconnect when the page unloads', () => {
+    portWrapper = new SharedWorkerClient(
+      mockWorker as unknown as SharedWorker,
+      { onMessage: vi.fn() }
+    )
+
+    mockWindow.simulatePageTransition('pagehide', false)
+
+    expect(mockWorker.port.getLastMessage()).toEqual({
+      type: '@shared-worker-utils/disconnect',
+    })
+    expect(mockWorker.port.closed).toBe(true)
+  })
+
+  it('should stay connected when the page enters the bfcache and it cannot reconnect', () => {
+    portWrapper = new SharedWorkerClient(
+      mockWorker as unknown as SharedWorker,
+      { onMessage: vi.fn() }
+    )
+    const messageCount = mockWorker.port.getAllMessages().length
+
+    mockWindow.simulatePageTransition('pagehide', true)
+
+    expect(mockWorker.port.getAllMessages()).toHaveLength(messageCount)
+    expect(mockWorker.port.closed).toBe(false)
+  })
+
+  describe('with a worker factory', () => {
+    let workers: MockSharedWorker[]
+    const createWorker = () => {
+      const worker = new MockSharedWorker()
+      workers.push(worker)
+      return worker as unknown as SharedWorker
+    }
+
+    beforeEach(() => {
+      workers = []
+    })
+
+    it('should connect to the worker the factory creates', () => {
+      const onMessage = vi.fn()
+      portWrapper = new SharedWorkerClient(createWorker, { onMessage })
+
+      workers[0].port.simulateMessage({ type: 'test', data: 'hello' })
+
+      expect(workers).toHaveLength(1)
+      expect(workers[0].port.started).toBe(true)
+      expect(onMessage).toHaveBeenCalledWith({ type: 'test', data: 'hello' })
+    })
+
+    it('should disconnect when the page enters the bfcache', () => {
+      portWrapper = new SharedWorkerClient(createWorker, { onMessage: vi.fn() })
+
+      mockWindow.simulatePageTransition('pagehide', true)
+
+      expect(workers[0].port.getLastMessage()).toEqual({
+        type: '@shared-worker-utils/disconnect',
+      })
+      expect(workers[0].port.closed).toBe(true)
+    })
+
+    it('should reconnect with a new worker when the page is restored from the bfcache', () => {
+      const onMessage = vi.fn()
+      portWrapper = new SharedWorkerClient(createWorker, { onMessage })
+
+      mockDocument.simulateVisibilityChange(true)
+      mockWindow.simulatePageTransition('pagehide', true)
+      mockWindow.simulatePageTransition('pageshow', true)
+      workers[1].port.simulateMessage({ type: 'test', data: 'restored' })
+      portWrapper.send({ type: 'custom' })
+
+      expect(workers).toHaveLength(2)
+      expect(workers[1].port.started).toBe(true)
+      expect(workers[1].port.getAllMessages()).toEqual([
+        { type: '@shared-worker-utils/visibility-change', visible: false },
+        { type: 'custom' },
+      ])
+      expect(onMessage).toHaveBeenCalledWith({ type: 'test', data: 'restored' })
+    })
+
+    it('should not reconnect on a pageshow that is not from the bfcache', () => {
+      portWrapper = new SharedWorkerClient(createWorker, { onMessage: vi.fn() })
+
+      mockWindow.simulatePageTransition('pageshow', false)
+
+      expect(workers).toHaveLength(1)
+    })
   })
 
   it('should send disconnect message when disconnect() is called', () => {
